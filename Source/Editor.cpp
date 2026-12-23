@@ -83,7 +83,8 @@ void Browser::saveAsPrompt()
     {
         auto go = [this, n, ca] { auto x = currentXml(); if (c.p.library.save (kind, n, ca, *x) == juce::File()) return info ("Snimanje nije uspjelo - provjeri folder Dokumenti/LXR-X."); if (kind == Library::Kits) c.p.kitName = n; info ("Sacuvano: " + n); refill(); };
         if (! Library::fileFor (kind, n).existsAsFile()) return go();
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Postoji", "\"" + n + "\" vec postoji. Zamijeniti?", "Zamijeni", "Otkazi", this, juce::ModalCallbackFunction::create ([sp = juce::Component::SafePointer<Browser> (this), go] (int r) { if (r && sp) go(); }));
+        juce::Component::SafePointer<Browser> sp (this);      // izvan lambde: MSVC pogresno tumaci 'this' u init-capture
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Postoji", "\"" + n + "\" vec postoji. Zamijeniti?", "Zamijeni", "Otkazi", this, juce::ModalCallbackFunction::create ([sp, go] (int r) { if (r && sp) go(); }));
     });
 }
 void Browser::quickSave()          // snima preko ucitanog korisnickog kita / izabrane korisnicke stavke; inace pita za ime
