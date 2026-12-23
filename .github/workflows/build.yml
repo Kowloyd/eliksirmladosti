@@ -1,0 +1,46 @@
+# Svaki push gradi i testira Windows verziju.
+# Rucno pokretanje (Actions -> build -> Run workflow) gradi i macOS i Linux.
+name: build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os":"windows-2022","name":"Windows"},{"os":"macos-15","name":"macOS"},{"os":"ubuntu-24.04","name":"Linux"}]' || '[{"os":"windows-2022","name":"Windows"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev
+      - name: Konfiguracija
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLXRX_TESTS=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
+      - name: Kompajliranje
+        run: cmake --build build --config Release --parallel 4
+      - name: Test zvuka i sekvencera (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Provjera VST3 (pluginval, najstrozi nivo)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $exe = (Get-ChildItem pluginval -Recurse -Filter pluginval.exe | Select-Object -First 1).FullName
+          $vst = (Resolve-Path "build/LXRX_artefacts/Release/VST3/LXR-X.vst3").Path
+          $p = Start-Process $exe -ArgumentList '--strictness-level','10','--timeout-ms','300000','--validate',"`"$vst`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput pv.txt
+          Get-Content pv.txt | Select-Object -Last 60
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LXR-X-${{ matrix.name }}
+          path: |
+            build/LXRX_artefacts/Release/VST3
+            build/LXRX_artefacts/Release/AU
+            build/LXRX_artefacts/Release/Standalone
+          if-no-files-found: error
